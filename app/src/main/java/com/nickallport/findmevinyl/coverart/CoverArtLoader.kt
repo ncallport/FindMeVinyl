@@ -1,6 +1,7 @@
 package com.nickallport.findmevinyl.coverart
 
 import android.graphics.Bitmap
+import com.nickallport.findmevinyl.image.DiskImageCache
 import com.nickallport.findmevinyl.image.ImageLoader
 import com.nickallport.findmevinyl.musicbrainz.AppUserAgent
 import okhttp3.OkHttpClient
@@ -15,9 +16,10 @@ class CoverArtLoader(
     private val baseUrl: String = CoverArt.BASE_URL,
     userAgent: String = AppUserAgent.VALUE,
     maxParallel: Int = 4,
-    maxCacheBytes: Int = ImageLoader.defaultCacheBytes()
+    maxCacheBytes: Int = ImageLoader.defaultCacheBytes(),
+    diskCache: DiskImageCache? = null
 ) {
-    private val images = ImageLoader(client, userAgent, maxParallel, maxCacheBytes)
+    private val images = ImageLoader(client, userAgent, maxParallel, maxCacheBytes, diskCache)
 
     /** The cover for a release group, or null when there is none or it could not be loaded. */
     suspend fun load(releaseGroupId: String): Bitmap? = images.load(CoverArt.url(releaseGroupId, baseUrl))
@@ -29,7 +31,7 @@ class CoverArtLoader(
     companion object {
         /** The instance the app uses. It lives as long as the process, so its cache outlasts the activity. */
         val shared: CoverArtLoader by lazy {
-            CoverArtLoader(OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build())
+            CoverArtLoader(OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build(), diskCache = DiskImageCache.shared)
         }
     }
 }
