@@ -49,7 +49,8 @@ import com.nickallport.findmevinyl.ui.common.SquareImage
 
 sealed class AlbumDetailState {
     object Loading : AlbumDetailState()
-    object Failed : AlbumDetailState()
+    /** [reason] says why in words for the user, when it is known. */
+    data class Failed(val reason: String? = null) : AlbumDetailState()
 
     /** The album was added by hand, so MusicBrainz has no details for it and none are asked for. */
     object AddedByHand : AlbumDetailState()
@@ -235,8 +236,16 @@ fun AlbumDetailScreen(
                     modifier = Modifier.testTag("detail_added_by_hand")
                 )
             }
-            AlbumDetailState.Failed -> {
+            is AlbumDetailState.Failed -> {
                 Text("Couldn't load the details", style = MaterialTheme.typography.bodyLarge)
+                if (state.reason != null) {
+                    Text(
+                        state.reason,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("detail_failure_reason")
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = onRetry, modifier = Modifier.testTag("detail_retry")) {
                     Text("Try again")
