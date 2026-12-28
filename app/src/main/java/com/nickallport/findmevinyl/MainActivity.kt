@@ -54,6 +54,7 @@ import com.nickallport.findmevinyl.artist.ArtistPictureSource
 import com.nickallport.findmevinyl.artist.LimitedReader
 import com.nickallport.findmevinyl.artist.ArtistImageViewModel
 import com.nickallport.findmevinyl.artist.ArtistSearchViewModel
+import com.nickallport.findmevinyl.image.DiskImageCache
 import com.nickallport.findmevinyl.image.ImageLoader
 import com.nickallport.findmevinyl.wikidata.WikidataApiFactory
 import com.nickallport.findmevinyl.coverart.CoverArtLoader
@@ -292,6 +293,8 @@ class MainActivity : ComponentActivity() {
         // A rotation or a return from the background has the same intent again, and it was dealt with the first time.
         if (savedInstanceState == null) readShare(intent)
         enableEdgeToEdge()
+        // Pictures downloaded from the web are kept in the cache folder, which Android may clear when it needs the space.
+        if (DiskImageCache.shared == null) DiskImageCache.shared = DiskImageCache(java.io.File(cacheDir, "images"))
 
         val database = Room.databaseBuilder(
             applicationContext,

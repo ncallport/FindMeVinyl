@@ -22,6 +22,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -38,6 +40,9 @@ class ImageLoaderTest {
 
     private lateinit var server: MockWebServer
     private lateinit var loader: ImageLoader
+
+    @get:Rule
+    val folder = TemporaryFolder()
 
     // A 1x1 PNG.
     private val png = Base64.getDecoder().decode(
@@ -201,5 +206,95 @@ class ImageLoaderTest {
             override fun dispatch(request: RecordedRequest) = pngResponse()
         }
         assertNotNull(loader.load(url("/a.png")))
+    }
+
+    // The disk cache: a second loader, as after the app is closed and opened again, shares the folder.
+    private fun diskCache(now: () -> Long = { 1_800_000_000_000L }) = DiskImageCache(
+        java.io.File(folder.root, "images"), maxBytes = 1_000_000,
+        imageMaxAgeMillis = 90L * 24 * 60 * 60 * 1000, missingMaxAgeMillis = 7L * 24 * 60 * 60 * 1000, clock = now
+    )
+
+    private fun loaderWithDisk(cache: DiskImageCache = diskCache()) =
+        ImageLoader(client = newClient(), userAgent = "test-agent", diskCache = cache)
+
+    @Test
+    fun `an image downloaded once is found on disk by a new loader with no request`() = runBlocking {
+        server.enqueue(pngResponse())
+        assertNotNull(loaderWithDisk().load(url("/a.png")))
+
+        val again = loaderWithDisk().load(url("/a.png"))
+
+        assertNotNull(again)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `a 404 is remembered on disk by a new loader`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertNull(loaderWithDisk().load(url("/none.png")))
+
+        assertNull(loaderWithDisk().load(url("/none.png")))
+
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `a 404 is asked again after a week`() = runBlocking {
+        var now = 1_800_000_000_000L
+        val cache = diskCache { now }
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.enqueue(pngResponse())
+        assertNull(loaderWithDisk(cache).load(url("/later.png")))
+
+        now += 8L * 24 * 60 * 60 * 1000
+
+        assertNotNull(loaderWithDisk(cache).load(url("/later.png")))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `a file on disk that is not an image is thrown away and downloaded again`() = runBlocking {
+        val cache = diskCache()
+        cache.putImage(url("/a.png"), byteArrayOf(1, 2, 3))
+        server.enqueue(pngResponse())
+
+        assertNotNull(loaderWithDisk(cache).load(url("/a.png")))
+        assertEquals(1, server.requestCount)
+
+        // The good copy replaced the bad one.
+        assertNotNull(loaderWithDisk(cache).load(url("/a.png")))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `an answer that is not an image is not kept on disk`() = runBlocking {
+        val cache = diskCache()
+        server.enqueue(MockResponse().setBody("<html>sorry</html>"))
+
+        assertNull(loaderWithDisk(cache).load(url("/a.png")))
+
+        assertNull(cache.get(url("/a.png")))
+    }
+
+    @Test
+    fun `a failure is not kept on disk, so it is tried again`() = runBlocking {
+        val cache = diskCache()
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(pngResponse())
+
+        assertNull(loaderWithDisk(cache).load(url("/a.png")))
+
+        assertNotNull(loaderWithDisk(cache).load(url("/a.png")))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `an image found on disk needs no request even when the network is gone`() = runBlocking {
+        val cache = diskCache()
+        server.enqueue(pngResponse())
+        loaderWithDisk(cache).load(url("/a.png"))
+        server.shutdown()
+
+        assertNotNull(loaderWithDisk(cache).load(url("/a.png")))
     }
 }
