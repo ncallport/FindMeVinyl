@@ -36,13 +36,15 @@ class AlbumDetailRouteTest {
         onToggleOwned: suspend (String, Boolean) -> Unit = { _, _ -> },
         onToggleWanted: suspend (String, Boolean) -> Unit = { _, _ -> },
         loadPressing: suspend (String, String) -> AlbumDetails? = { _, _ -> null },
-        saveMyPressing: suspend (String, Pressing?) -> Unit = { _, _ -> }
+        saveMyPressing: suspend (String, Pressing?) -> Unit = { _, _ -> },
+        failureReason: () -> String? = { null }
     ) {
         composeTestRule.setContent {
             FindMeVinylTheme {
                 AlbumDetailRoute(
                     albumId = "1", title = "Trespass", artistName = "Genesis",
                     loadDetails = loadDetails,
+                    failureReason = failureReason,
                     loadAlbum = { album },
                     onToggleOwned = onToggleOwned,
                     onToggleWanted = onToggleWanted,
@@ -96,6 +98,13 @@ class AlbumDetailRouteTest {
 
         composeTestRule.onNodeWithTag("track_artist", useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithText("A friend", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `a failed load shows the reason the loader gave`() {
+        show(loadDetails = { null }, failureReason = { "MusicBrainz is busy. Try again in a minute." })
+
+        composeTestRule.onNodeWithText("MusicBrainz is busy. Try again in a minute.").assertExists()
     }
 
     @Test

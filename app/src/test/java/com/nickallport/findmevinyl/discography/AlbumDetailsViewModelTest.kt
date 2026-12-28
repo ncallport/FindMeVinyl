@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -234,39 +235,90 @@ class AlbumDetailsViewModelTest {
     }
 
     @Test
-    fun `a failure listing the releases gives nothing, saves nothing, and is tried again next time`() = runBlocking {
+    fun `a busy answer listing the releases is asked again and the details are found`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(503))
         enqueueFetch()
+
+        assertEquals("Charisma", viewModel().load("album")?.label)
+        assertEquals(4, server.requestCount)
+        assertNull(viewModel().failureMessage)
+    }
+
+    @Test
+    fun `a too many requests answer is asked again too`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(429))
+        enqueueFetch()
+
+        assertEquals("Charisma", viewModel().load("album")?.label)
+    }
+
+    @Test
+    fun `three busy answers in a row give nothing, save nothing and say MusicBrainz is busy`() = runBlocking {
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
         val viewModel = viewModel()
 
         assertNull(viewModel.load("album"))
-        assertNull(database.albumDetailsDao().get("album"))
 
+        assertEquals(3, server.requestCount)
+        assertNull(database.albumDetailsDao().get("album"))
+        assertEquals("MusicBrainz is busy. Try again in a minute.", viewModel.failureMessage)
+    }
+
+    @Test
+    fun `a failure is tried again next time, and a success clears the message`() = runBlocking {
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
+        val viewModel = viewModel()
+        assertNull(viewModel.load("album"))
+
+        enqueueFetch()
         assertEquals("Charisma", viewModel.load("album")?.label)
+        assertNull(viewModel.failureMessage)
     }
 
     @Test
     fun `a failure fetching the chosen release gives nothing and saves nothing`() = runBlocking {
         server.enqueue(MockResponse().setBody(releaseList))
         server.enqueue(MockResponse().setResponseCode(500))
-
-        assertNull(viewModel().load("album"))
-
-        assertNull(database.albumDetailsDao().get("album"))
-    }
-
-    @Test
-    fun `a failure asking for the rating gives nothing and saves nothing, so it is tried again`() = runBlocking {
-        server.enqueue(MockResponse().setBody(releaseList))
-        server.enqueue(MockResponse().setBody(releaseDetail))
-        server.enqueue(MockResponse().setResponseCode(503))
         val viewModel = viewModel()
 
         assertNull(viewModel.load("album"))
-        assertNull(database.albumDetailsDao().get("album"))
 
+        assertNull(database.albumDetailsDao().get("album"))
+        // An error that is not "busy" is not asked again.
+        assertEquals(2, server.requestCount)
+        assertEquals("MusicBrainz answered with an error (HTTP 500).", viewModel.failureMessage)
+    }
+
+    @Test
+    fun `no connection says so and is not asked again`() = runBlocking {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        val viewModel = viewModel()
+
+        assertNull(viewModel.load("album"))
+
+        assertEquals(1, server.requestCount)
+        assertEquals("Could not reach MusicBrainz. Check the connection and try again.", viewModel.failureMessage)
+    }
+
+    @Test
+    fun `an answer that cannot be read says so`() = runBlocking {
+        server.enqueue(MockResponse().setBody("<html>not json</html>"))
+        val viewModel = viewModel()
+
+        assertNull(viewModel.load("album"))
+
+        assertEquals("MusicBrainz sent an answer the app could not read.", viewModel.failureMessage)
+    }
+
+    @Test
+    fun `a busy answer asking for the rating starts the lookup again, and nothing is saved until it works`() = runBlocking {
+        server.enqueue(MockResponse().setBody(releaseList))
+        server.enqueue(MockResponse().setBody(releaseDetail))
+        server.enqueue(MockResponse().setResponseCode(503))
         enqueueFetch()
-        assertEquals(Rating(4.3, 27), viewModel.load("album")?.rating)
+
+        assertEquals(Rating(4.3, 27), viewModel().load("album")?.rating)
+        assertEquals(6, server.requestCount)
     }
 
     @Test
@@ -373,13 +425,25 @@ class AlbumDetailsViewModelTest {
     }
 
     @Test
-    fun `a failure fetching the pressing gives nothing, and it can be tried again`() = runBlocking {
+    fun `a busy answer fetching the pressing is asked again`() = runBlocking {
         enqueueFetch()
         val viewModel = viewModel()
         viewModel.load("album")
         server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(MockResponse().setBody(otherDetail))
+
+        assertEquals("Buddah", viewModel.selectPressing("album", "vinyl-1972")?.label)
+    }
+
+    @Test
+    fun `three busy answers fetching the pressing give nothing, and it can be tried again`() = runBlocking {
+        enqueueFetch()
+        val viewModel = viewModel()
+        viewModel.load("album")
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
 
         assertNull(viewModel.selectPressing("album", "vinyl-1972"))
+        assertEquals("MusicBrainz is busy. Try again in a minute.", viewModel.failureMessage)
 
         server.enqueue(MockResponse().setBody(otherDetail))
         assertEquals("Buddah", viewModel.selectPressing("album", "vinyl-1972")?.label)

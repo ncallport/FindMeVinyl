@@ -53,6 +53,8 @@ fun AlbumDetailRoute(
     removeCover: (suspend (albumId: String) -> Unit)? = null,
     /** The artists the user chose for tracks, shown over MusicBrainz's credits. */
     loadTrackCredits: suspend (albumId: String) -> List<TrackCredit> = { emptyList() },
+    /** Why the last [loadDetails] gave nothing, in words for the user, or null when that is not known. */
+    failureReason: () -> String? = { null },
     /** Finds artists for the track artist chooser. Without it the tracks' artists cannot be changed. */
     suggestTrackArtists: (suspend (String) -> List<ArtistSuggestion>)? = null,
     /** Keeps the artist chosen for a track (disc, place on it, title), or with null takes it off. Credits are read again after it. */
@@ -75,7 +77,7 @@ fun AlbumDetailRoute(
             return@LaunchedEffect
         }
         state = AlbumDetailState.Loading
-        state = loadDetails(albumId)?.let { AlbumDetailState.Loaded(it) } ?: AlbumDetailState.Failed
+        state = loadDetails(albumId)?.let { AlbumDetailState.Loaded(it) } ?: AlbumDetailState.Failed(failureReason())
     }
 
     LaunchedEffect(albumId) {

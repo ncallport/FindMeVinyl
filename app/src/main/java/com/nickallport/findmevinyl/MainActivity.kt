@@ -610,6 +610,7 @@ class MainActivity : ComponentActivity() {
                                 title = screen.title,
                                 artistName = screen.artistName,
                                 loadDetails = { id -> albumDetailsViewModel.load(id) },
+                                failureReason = { albumDetailsViewModel.failureMessage },
                                 loadAlbum = { id -> discographyViewModel.loadAlbum(id) },
                                 onToggleOwned = { albumId, currentlyOwned ->
                                     discographyViewModel.toggleOwned(

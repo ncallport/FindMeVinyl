@@ -216,12 +216,25 @@ class AlbumDetailScreenTest {
     @Test
     fun `says so when the details could not be loaded, and tries again`() {
         var retries = 0
-        show(state = AlbumDetailState.Failed, onRetry = { retries++ })
+        show(state = AlbumDetailState.Failed(), onRetry = { retries++ })
 
         composeTestRule.onNodeWithText("Couldn't load the details").assertExists()
         composeTestRule.onNodeWithTag("detail_retry").performScrollTo().performClick()
 
         assertEquals(1, retries)
+    }
+
+    @Test
+    fun `a failure says why when it is known, and nothing more when it is not`() {
+        show(state = AlbumDetailState.Failed("MusicBrainz is busy. Try again in a minute."))
+        composeTestRule.onNodeWithTag("detail_failure_reason").assertExists()
+        composeTestRule.onNodeWithText("MusicBrainz is busy. Try again in a minute.").assertExists()
+    }
+
+    @Test
+    fun `a failure with no known reason shows no reason line`() {
+        show(state = AlbumDetailState.Failed())
+        composeTestRule.onNodeWithTag("detail_failure_reason").assertDoesNotExist()
     }
 
     @Test
